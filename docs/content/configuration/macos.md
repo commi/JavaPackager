@@ -68,7 +68,7 @@ On macOS, `useResourcesAsWorkingDir` is always `true`: the app's working directo
 | `infoPlist.bundlePackageType` | `BNDL` | [`CFBundlePackageType`](https://developer.apple.com/documentation/bundleresources/information_property_list/cfbundlepackagetype): `BNDL`, `APPL` or `FMWK`. |
 | `infoPlist.additionalEntries` | | Raw plist XML (`<key>` and value pairs) appended to the generated `Info.plist`. It must be well-formed, and must not repeat keys JavaPackager already writes. |
 | `customInfoPlist` | | Your own `Info.plist`, copied as is instead of generating it (`infoPlist` is then ignored). It must keep the `CFBundleExecutable` and the `JavaX` dictionary the launcher reads. |
-| `customRuntimeInfoPlist` | | Your own `Info.plist` for the bundled JRE (`Contents/PlugIns/jre.jre/Contents/Info.plist`). Only with `bundleJre`. |
+| `customRuntimeInfoPlist` | | Your own `Info.plist` for the bundled JRE (`Contents/PlugIns/jre.jre/Contents/Info.plist`). Only with `bundleJre`. It must keep `CFBundleExecutable` as `libjli.dylib`, the copy JavaPackager puts in the JRE's `Contents/MacOS`. |
 
 ## Signing and notarization properties
 
@@ -81,6 +81,10 @@ On macOS, `useResourcesAsWorkingDir` is always `true`: the app's working directo
 | `provisionProfile` | | Provisioning profile, copied to `Contents/embedded.provisionprofile` before signing. |
 | `notarizeApp` | `false` | Submits the signed app to Apple for notarization and staples the ticket. Needs `codesignApp` and a real `developerId`. |
 | `keyChainProfile` | | Keychain profile created with `xcrun notarytool store-credentials`. Required with `notarizeApp`. |
+| `codesignTool` | `codesign` | `codesign` signs and notarizes with Apple's tools, on macOS only. `rcodesign` uses [rcodesign](https://github.com/indygreg/apple-platform-rs/tree/main/apple-codesign) from the `PATH` instead, on any platform. It signs only Mach-O launchers, so not with `macStartup=SCRIPT`. |
+| `p12File` | | `rcodesign` only: PKCS#12 file with the signing certificate and key. Without it, the app is signed ad-hoc. |
+| `p12PasswordFile` | | `rcodesign` only: file containing the `p12File` password. |
+| `notaryApiKeyFile` | | `rcodesign` only: App Store Connect API key JSON file (`rcodesign encode-app-store-connect-api-key`). Required with `notarizeApp`. |
 
 ## DMG properties
 
@@ -133,8 +137,13 @@ ${name}.app/
     │       ├── ${name}-${version}-runnable.jar
     │       └── libs/
     └── PlugIns/                           # only with bundleJre
-        └── jre.jre/Contents/Home/         # the JRE
+        └── jre.jre/Contents/
+            ├── Info.plist                 # CFBundleExecutable: libjli.dylib
+            ├── MacOS/libjli.dylib         # copied from the JRE's lib
+            └── Home/                      # the JRE
 ```
+
+The JRE is a bundle of its own, so it is signed and sealed as one. A bundle needs a main executable, and `jpackage` uses the JRE's `libjli.dylib` for it: JavaPackager copies it from the JRE's `lib` to `Contents/MacOS` and names it in the JRE's `Info.plist` as `CFBundleExecutable`. Without it, `rcodesign` leaves the JRE out of the signature and Apple rejects the notarization. A JRE without `libjli.dylib` only gets a warning.
 
 `Info.plist` holds the bundle keys (`CFBundleIdentifier` from `appId`, `CFBundleName` and `CFBundleDisplayName` from `displayName`, `CFBundleShortVersionString` and `CFBundleVersion` from `version`, `NSHumanReadableCopyright` from `organizationName`), the file associations, `LSEnvironment` (`JAVA_HOME` of the bundled JRE, `PATH` from `envPath`), and the `JavaX` dictionary:
 
@@ -165,8 +174,8 @@ The PKG is built with `pkgbuild` and installs the app in `/Applications`. Its in
 
 ## Building on other platforms
 
-With `platform=mac` you can build the `.app`, zipball and tarball on GNU/Linux or Windows; to bundle a JRE, set `jdkPath` to a macOS JDK (see [bundling a JRE](../guides/bundling-a-jre.md#other-platforms)). Code signing, notarization, the DMG and the PKG need macOS and are skipped elsewhere.
+With `platform=mac` you can build the `.app`, zipball and tarball on GNU/Linux or Windows; to bundle a JRE, set `jdkPath` to a macOS JDK (see [bundling a JRE](../guides/bundling-a-jre.md#other-platforms)). The DMG and the PKG need macOS and are skipped elsewhere. Code signing and notarization need macOS too, unless `codesignTool` is `rcodesign`.
 
 :::caution
-An app built off macOS isn't signed, and Apple Silicon Macs refuse to run unsigned apps. Sign it on a Mac before distributing it (at least ad-hoc: `codesign --force --deep -s - MyApp.app`).
+An app built off macOS without `rcodesign` isn't signed, and Apple Silicon Macs refuse to run unsigned apps. Sign it on a Mac before distributing it (at least ad-hoc: `codesign --force --deep -s - MyApp.app`).
 :::

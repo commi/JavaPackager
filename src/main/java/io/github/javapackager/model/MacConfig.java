@@ -43,6 +43,10 @@ public class MacConfig implements Serializable {
 	private InfoPlist infoPlist = new InfoPlist();
 	private boolean hardenedCodesign = true;
 	private MacStartup macStartup = MacStartup.UNIVERSAL;
+	private MacCodesignTool codesignTool = MacCodesignTool.codesign;
+	private File p12File;
+	private File p12PasswordFile;
+	private File notaryApiKeyFile;
 
 	public File getIcnsFile() {
 		return icnsFile;
@@ -284,6 +288,38 @@ public class MacConfig implements Serializable {
 		this.macStartup = macStartup;
 	}
 
+	public MacCodesignTool getCodesignTool() {
+		return codesignTool;
+	}
+
+	public void setCodesignTool(MacCodesignTool codesignTool) {
+		this.codesignTool = codesignTool;
+	}
+
+	public File getP12File() {
+		return p12File;
+	}
+
+	public void setP12File(File p12File) {
+		this.p12File = p12File;
+	}
+
+	public File getP12PasswordFile() {
+		return p12PasswordFile;
+	}
+
+	public void setP12PasswordFile(File p12PasswordFile) {
+		this.p12PasswordFile = p12PasswordFile;
+	}
+
+	public File getNotaryApiKeyFile() {
+		return notaryApiKeyFile;
+	}
+
+	public void setNotaryApiKeyFile(File notaryApiKeyFile) {
+		this.notaryApiKeyFile = notaryApiKeyFile;
+	}
+
 	@Override
 	public String toString() {
 		return "MacConfig [icnsFile=" + icnsFile + ", backgroundImage=" + backgroundImage + ", windowWidth="
@@ -296,7 +332,8 @@ public class MacConfig implements Serializable {
 				+ customLauncher + ", customInfoPlist=" + customInfoPlist + ", customRuntimeInfoPlist="
 				+ customRuntimeInfoPlist + ", codesignApp=" + codesignApp + ", notarizeApp=" + notarizeApp
 				+ ", keyChainProfile=" + keyChainProfile + ", infoPlist=" + infoPlist + ", hardenedCodesign="
-				+ hardenedCodesign + ", macStartup=" + macStartup + "]";
+				+ hardenedCodesign + ", macStartup=" + macStartup + ", codesignTool=" + codesignTool + ", p12File="
+				+ p12File + ", p12PasswordFile=" + p12PasswordFile + ", notaryApiKeyFile=" + notaryApiKeyFile + "]";
 	}
 
 	/**

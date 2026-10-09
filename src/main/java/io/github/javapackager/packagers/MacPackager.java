@@ -1,5 +1,6 @@
 package io.github.javapackager.packagers;
 
+import io.github.javapackager.model.MacCodesignTool;
 import io.github.javapackager.model.MacStartup;
 import io.github.javapackager.model.Platform;
 import io.github.javapackager.utils.*;
@@ -9,6 +10,8 @@ import org.codehaus.plexus.util.cli.CommandLineException;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -23,6 +26,9 @@ import java.util.stream.Stream;
  */
 public class MacPackager extends Packager {
 
+	/** Name of the JRE's Java Launcher Interface library, the JRE bundle's main executable */
+	private static final String JLI_LIBRARY_NAME = "libjli.dylib";
+
 	private File appFile;
 	private File contentsFolder;
 	private File resourcesFolder;
@@ -30,6 +36,7 @@ public class MacPackager extends Packager {
 	private File macOSFolder;
 	private File jreBundleFolder;
 	private File launcher;
+	private String runtimeExecutableName;
 	
 	public MacPackager() {		
 		super();
@@ -42,6 +49,14 @@ public class MacPackager extends Packager {
 
 	public File getLauncher() {
 		return launcher;
+	}
+
+	/**
+	 * @return File name of the JRE bundle's main executable in its Contents/MacOS, or null if the bundled JRE has
+	 *         none. Used by the RuntimeInfo.plist template as CFBundleExecutable.
+	 */
+	public String getRuntimeExecutableName() {
+		return runtimeExecutableName;
 	}
 
 	@Override
@@ -99,6 +114,8 @@ public class MacPackager extends Packager {
 	@Override
 	public File doCreateApp() throws Exception {
 		if(bundleJre) {
+			// before the plist, which names the copied executable
+			copyRuntimeExecutable();
 			processRuntimeInfoPlistFile();
 		}
 
@@ -196,23 +213,72 @@ public class MacPackager extends Packager {
 		Logger.info("RuntimeInfo.plist file created in " + infoPlistFile.getAbsolutePath());
 	}
 
+	/**
+	 * Copies the JRE's JLI library into the JRE bundle's Contents/MacOS, as jpackage does, so the bundle has the
+	 * main executable that its Info.plist names. Without it the bundle has no code to seal, and rcodesign leaves
+	 * it out of the signature, which makes Apple reject the notarization.
+	 * Sets runtimeExecutableName to the copied file's name, or leaves it null if the JRE has no JLI library.
+	 * @throws Exception if anything goes wrong
+	 */
+	void copyRuntimeExecutable() throws Exception {
+		File jli = findJliLibrary(jreDestinationFolder);
+		if (jli == null) {
+			Logger.warn("No " + JLI_LIBRARY_NAME + " found in " + new File(jreDestinationFolder, "lib")
+					+ ": the JRE bundle gets no main executable and signing tools may refuse to seal it");
+			return;
+		}
+		File runtimeMacOSFolder = FileUtils.mkdir(new File(jreBundleFolder, "Contents/MacOS"));
+		// a copy, not a symlink: a bundle's main executable must be a real file to be sealed
+		FileUtils.copyFileToFolder(jli, runtimeMacOSFolder, true);
+		this.runtimeExecutableName = jli.getName();
+	}
+
+	/**
+	 * Finds the JLI library anywhere below the runtime's 'lib' and takes the first hit, as jpackage does: JDK 8
+	 * keeps it in 'lib/jli', later JDKs directly in 'lib'.
+	 * @param runtimeFolder The runtime's home folder, the one holding 'lib'
+	 * @return The JLI library, or null if the runtime has none
+	 * @throws IOException if the runtime cannot be read
+	 */
+	static File findJliLibrary(File runtimeFolder) throws IOException {
+		File libFolder = new File(runtimeFolder, "lib");
+		if (!libFolder.isDirectory()) {
+			return null;
+		}
+		try (Stream<Path> stream = Files.walk(libFolder.toPath())) {
+			return stream
+					.filter(p -> p.getFileName().toString().equals(JLI_LIBRARY_NAME) && Files.isRegularFile(p))
+					.findFirst()
+					.map(Path::toFile)
+					.orElse(null);
+		}
+	}
+
+	private boolean isRcodesign() {
+		return macConfig.getCodesignTool() == MacCodesignTool.rcodesign;
+	}
+
 	private void codesign() throws Exception {
-		if (!Platform.mac.isCurrentPlatform()) {
+		if (!isRcodesign() && !Platform.mac.isCurrentPlatform()) {
 			Logger.warn("Generated app could not be signed due to current platform is " + Platform.getCurrentPlatform());
 		} else if (!getMacConfig().isCodesignApp()) {
 			Logger.warn("App codesigning disabled");
+		} else if (isRcodesign()) {
+			rcodesign(this.macConfig.getEntitlements(), this.appFile);
 		} else {
 			codesign(this.macConfig.getDeveloperId(), this.macConfig.getEntitlements(), this.appFile);
 		}
 	}
 
 	private void notarize() throws Exception {
-		if (!Platform.mac.isCurrentPlatform()) {
+		if (!isRcodesign() && !Platform.mac.isCurrentPlatform()) {
 			Logger.warn("Generated app could not be notarized due to current platform is " + Platform.getCurrentPlatform());
 		} else if (!getMacConfig().isCodesignApp()) {
 			Logger.warn("App codesigning disabled. Cannot notarize unsigned app");
 		} else if (!getMacConfig().isNotarizeApp()) {
 			Logger.warn("App notarization disabled");
+		} else if (isRcodesign()) {
+			CommandUtils.execute("rcodesign", "notary-submit", "--api-key-file", this.macConfig.getNotaryApiKeyFile(), "--staple", this.appFile);
 		} else {
 			notarize(this.macConfig.getKeyChainProfile(), this.appFile);
 		}
@@ -295,6 +361,63 @@ public class MacPackager extends Packager {
 
 		// finally, sign the top level directory
 		codesign(entitlements, developerCertificateName, appFolder);
+	}
+
+	/**
+	 * Signs the app bundle with rcodesign, which signs all nested code itself. Entitlements and hardened runtime
+	 * only apply to the scoped paths, so they are given for the main executable and each other Mach-O executable,
+	 * as with codesign.
+	 */
+	private void rcodesign(File entitlements, File appFile) throws Exception {
+		entitlements = prepareEntitlementFile(entitlements);
+
+		// explicit scope for the main executable too, or a Windows drive letter would be read as one
+		List<String> scopes = new ArrayList<>();
+		scopes.add("@main");
+		try (Stream<Path> stream = Files.walk(appFile.toPath())) {
+			stream.filter(p -> Files.isRegularFile(p)
+					&& !Files.isSymbolicLink(p)
+					&& !p.toString().endsWith(".dylib")
+					&& !p.toString().endsWith(".jnilib")
+					&& !p.equals(this.executable.toPath())
+					&& isMachO(p)
+			).forEach(p -> scopes.add(StringUtils.join(appFile.toPath().relativize(p).iterator(), "/")));
+		}
+
+		List<Object> arguments = new ArrayList<>();
+		arguments.add("sign");
+		if (macConfig.getP12File() != null) {
+			arguments.add("--p12-file");
+			arguments.add(macConfig.getP12File());
+		}
+		if (macConfig.getP12PasswordFile() != null) {
+			arguments.add("--p12-password-file");
+			arguments.add(macConfig.getP12PasswordFile());
+		}
+		for (String scope : scopes) {
+			arguments.add("--entitlements-xml-file");
+			arguments.add(scope + ":" + entitlements.getAbsolutePath());
+			if (macConfig.isHardenedCodesign()) {
+				arguments.add("--code-signature-flags");
+				arguments.add(scope + ":runtime");
+			}
+		}
+		arguments.add(appFile);
+		CommandUtils.execute("rcodesign", arguments);
+	}
+
+	private static boolean isMachO(Path file) {
+		byte[] magic = new byte[4];
+		try (InputStream in = Files.newInputStream(file)) {
+			if (in.read(magic) != magic.length) return false;
+		} catch (IOException e) {
+			throw new RuntimeException(e);
+		}
+		// thin 32/64-bit in both byte orders, or universal
+		switch (ByteBuffer.wrap(magic).getInt()) {
+			case 0xfeedface: case 0xcefaedfe: case 0xfeedfacf: case 0xcffaedfe: case 0xcafebabe: return true;
+			default: return false;
+		}
 	}
 
 	private void codesign(String developerCertificateName, File file) throws IOException, CommandLineException {

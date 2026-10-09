@@ -8,8 +8,8 @@ on:
   workflow_dispatch:
 
 jobs:
-  templates:
-    name: templates
+  unit-tests:
+    name: unit tests and templates
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
@@ -22,9 +22,9 @@ jobs:
           java-version: 17
           cache: gradle
 
-      # every Velocity template parses, and the startup scripts render to valid Bash
-      - name: Check templates
-        run: ./gradlew checkTemplates --no-daemon
+      # the unit tests, plus: every Velocity template parses and the startup scripts render to valid Bash
+      - name: Run unit tests and check templates
+        run: ./gradlew test checkTemplates --no-daemon
 
   macos:
     name: ${{ matrix.os }} / ${{ matrix.tool }} / ${{ matrix.macStartup }}${{ matrix.admin && ' / admin' || '' }}

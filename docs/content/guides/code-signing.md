@@ -57,7 +57,7 @@ A signing error is logged but doesn't fail the build: check the build log. Don't
 
 ## macOS
 
-On macOS, JavaPackager signs the `.app` with `codesign` by default, and can notarize it with `notarytool`. Both only run when building on macOS.
+On macOS, JavaPackager signs the `.app` with `codesign` by default, and can notarize it with `notarytool`. Both only run when building on macOS. With `codesignTool` set to `rcodesign`, it signs and notarizes with [rcodesign](https://github.com/indygreg/apple-platform-rs/tree/main/apple-codesign) on any platform, using a PKCS#12 file and an App Store Connect API key (see [macOS configuration](../configuration/macos.md#signing-and-notarization-properties)).
 
 ```xml title="Maven"
 <macConfig>

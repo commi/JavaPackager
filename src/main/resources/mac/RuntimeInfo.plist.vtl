@@ -4,8 +4,10 @@
 <dict>
         <key>CFBundleDevelopmentRegion</key>
         <string>English</string>
+#if(${info.runtimeExecutableName})
         <key>CFBundleExecutable</key>
-        <string></string>
+        <string>${info.runtimeExecutableName}</string>
+#end
         <key>CFBundleIdentifier</key>
         <string>${info.macConfig.appId}.runtime.java</string>
         <key>CFBundleInfoDictionaryVersion</key>
