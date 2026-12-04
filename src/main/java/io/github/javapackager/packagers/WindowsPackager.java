@@ -20,6 +20,7 @@ public class WindowsPackager extends Packager {
 	private File manifestFile;
 	private File msmFile;
 	private int wixMajorVersion;
+	private boolean wixl;
 	
 	public File getManifestFile() {
 		return manifestFile;
@@ -39,6 +40,14 @@ public class WindowsPackager extends Packager {
 
 	public void setWixMajorVersion(int wixMajorVersion) {
 		this.wixMajorVersion = wixMajorVersion;
+	}
+
+	public boolean isWixl() {
+		return wixl;
+	}
+
+	public void setWixl(boolean wixl) {
+		this.wixl = wixl;
 	}
 	
 	public WindowsPackager() {		

@@ -26,6 +26,13 @@ public class GenerateMsm extends ArtifactGenerator<WindowsPackager> {
 			return true;
 		}
 		
+		if (isWixl(packager)) {
+			if (packager.getWinConfig().isGenerateMsm()) {
+				Logger.warn(getArtifactName() + " cannot be generated with wixl (merge modules are not supported)!");
+			}
+			return true;
+		}
+
 		if (!packager.getPlatform().isCurrentPlatform() && !packager.isForceInstaller()) {
 			Logger.warn(getArtifactName() + " cannot be generated due to the target platform (" + packager.getPlatform() + ") is different from the execution platform (" + Platform.getCurrentPlatform() + ")!");
 			return true;
@@ -34,13 +41,14 @@ public class GenerateMsm extends ArtifactGenerator<WindowsPackager> {
 		return false;
 	}
 
-	@Override
-	protected File doApply(WindowsPackager packager) throws Exception {
-		
-		if (packager.getMsmFile() != null) {
-			return packager.getMsmFile();
+	/**
+	 * Detects the WiX toolset: 'wix' (v4+), 'candle' and 'light' (v3) or, as a last resort,
+	 * 'wixl' from msitools (v3 syntax, no merge modules, also runs on Linux and macOS)
+	 */
+	static void detectWix(WindowsPackager packager) throws Exception {
+		if (packager.getWixMajorVersion() != 0) {
+			return;
 		}
-
 		try {
 			String version = CommandUtils.execute("wix", "-version");
 			packager.setWixMajorVersion(Integer.parseInt(version.split("\\.")[0]));
@@ -50,8 +58,36 @@ public class GenerateMsm extends ArtifactGenerator<WindowsPackager> {
 				CommandUtils.execute("light", "-?");
 				packager.setWixMajorVersion(3);
 			} catch(CommandLineException ex2) {
-				throw new Exception("Either 'wix' or 'candle' and 'light' must be on PATH");
+				try {
+					CommandUtils.execute("wixl", "--version");
+					packager.setWixMajorVersion(3);
+					packager.setWixl(true);
+				} catch(CommandLineException ex3) {
+					throw new Exception("Either 'wix', 'candle' and 'light' or 'wixl' must be on PATH");
+				}
 			}
+		}
+	}
+
+	static boolean isWixl(WindowsPackager packager) {
+		try {
+			detectWix(packager);
+		} catch (Exception e) {
+			return false;
+		}
+		return packager.isWixl();
+	}
+
+	@Override
+	protected File doApply(WindowsPackager packager) throws Exception {
+		
+		if (packager.getMsmFile() != null) {
+			return packager.getMsmFile();
+		}
+
+		detectWix(packager);
+		if (packager.isWixl()) {
+			return null;
 		}
 
 		File assetsFolder = packager.getAssetsFolder();

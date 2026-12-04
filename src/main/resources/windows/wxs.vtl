@@ -15,13 +15,23 @@
         <Directory Id="TARGETDIR" Name="SourceDir">
         #end
             <#if($info.wixMajorVersion > 3)StandardDirectory#{else}Directory#end Id="ProgramFiles64Folder">
+#if($info.wixl)
+#parse("windows/msm.wxs.vtl")
+#else
 	            <Merge Id="${moduleName}" Language="1033" SourceFile="${info.msmFile}" DiskId="1" />
+#end
             </#if($info.wixMajorVersion > 3)StandardDirectory#{else}Directory#end>
         #if($info.wixMajorVersion == 3)
         </Directory>
         #end
         <Feature Id="_${GUID.randomUUID().toString().replaceAll('-','_')}" #if($info.wixMajorVersion > 3)AllowAbsent="no"#{else}Absent="disallow"#end AllowAdvertise="no" ConfigurableDirectory="TARGETDIR" Description="${info.description}" Level="1" Title="${info.displayName}">
+#if($info.wixl)
+#foreach($component in $components)
+            <ComponentRef Id="${component}"/>
+#end
+#else
             <MergeRef Id="${moduleName}"/>
+#end
         </Feature>
         <Icon Id="ICONFILE" SourceFile="${info.iconFile.getAbsolutePath()}"/>
         <Property Id="ARPPRODUCTICON" Value="ICONFILE"/>

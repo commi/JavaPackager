@@ -5,6 +5,7 @@
     #set ($installedVersion = "200")
 #end
 #set ($id = 0)
+#set ($components = [])
 #macro(list $file)
 	#set($guid = $GUID.randomUUID())
 	#set($id = $id + 1)
@@ -19,6 +20,7 @@
 		#end
 		</Directory>
 	#else
+		#set($ignore = $components.add("_${id}"))
 		<Component Id="_${id}" Guid="${guid}">
 	    #if($file.equals(${info.executable}))
 	    	<File Id="EXEFILE" Name="${file.name}" KeyPath="yes" Source="${file}">
@@ -32,6 +34,8 @@
 		</Component>
 	#end
 #end
+## wixl supports neither <Module> nor <Merge>: wxs.vtl parses this template to place the content directly
+#if(!$info.wixl)
 #if($info.wixMajorVersion == 3)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 #end
@@ -44,13 +48,15 @@
 	    #if($info.wixMajorVersion == 3)
 		<Package Id="${GUID.randomUUID()}" Manufacturer="${info.organizationName}" InstallerVersion="${installedVersion}" Languages="1033" Platform="${info.arch.toMsiArchitecture()}" SummaryCodepage="1252" Description="${info.description}"/>
 		#end
+#end
 
-        #if($info.wixMajorVersion == 3)
+        #if($info.wixMajorVersion == 3 && !$info.wixl)
 		<Directory Id="TARGETDIR" Name="SourceDir">
 		#end
 			#list(${info.appFolder})
 			#if($info.wixMajorVersion == 3)<Directory Id="ProgramMenuFolder" />#end
 #if ($info.winConfig.registry)
+			#set($ignore = $components.add("RegistryEntries"))
 			<Component Id="RegistryEntries" Guid="${GUID.randomUUID()}" #if($info.wixMajorVersion > 3)Directory="TARGETDIR"#end>
 #foreach ($entry in $info.winConfig.registry.entries)
 				<RegistryKey Root="${entry.root}" Key="${entry.subkey}" ForceDeleteOnUninstall="yes">
@@ -67,8 +73,10 @@
 #end
 			</Component>
 #end
-        #if($info.wixMajorVersion == 3)
+        #if($info.wixMajorVersion == 3 && !$info.wixl)
 		</Directory>
 		#end
+#if(!$info.wixl)
 	</Module>
 </Wix>
+#end

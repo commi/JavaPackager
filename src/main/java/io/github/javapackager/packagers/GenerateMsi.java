@@ -28,7 +28,7 @@ public class GenerateMsi extends ArtifactGenerator<WindowsPackager> {
 			return true;
 		}
 		
-		if (!packager.getPlatform().isCurrentPlatform() && !packager.isForceInstaller()) {
+		if (!packager.getPlatform().isCurrentPlatform() && !packager.isForceInstaller() && !GenerateMsm.isWixl(packager)) {
 			Logger.warn(getArtifactName() + " cannot be generated due to the target platform (" + packager.getPlatform() + ") is different from the execution platform (" + Platform.getCurrentPlatform() + ")!");
 			return true;
 		}
@@ -40,7 +40,9 @@ public class GenerateMsi extends ArtifactGenerator<WindowsPackager> {
 	protected File doApply(WindowsPackager packager) throws Exception {
 		
 		File msmFile = new GenerateMsm().doApply(packager);
-		Logger.info("MSM file generated in " + msmFile);
+		if (msmFile != null) {
+			Logger.info("MSM file generated in " + msmFile);
+		}
 
 		File assetsFolder = packager.getAssetsFolder();
 		String name = packager.getName();
@@ -57,7 +59,14 @@ public class GenerateMsi extends ArtifactGenerator<WindowsPackager> {
 
 		File msiFile = new File(outputDirectory, name + "_" + version + ".msi");
 		// We can rely on the MSM generation to populate this
-		if(packager.getWixMajorVersion() == 3) {
+		if(packager.isWixl()) {
+			String arch = packager.getArch().toMsiArchitecture();
+			if (!"x64".equals(arch) && !"x86".equals(arch)) {
+				throw new Exception("wixl cannot generate MSI files for architecture " + packager.getArch() + "!");
+			}
+			Logger.info("Building file " + wxsFile + " with wixl");
+			execute("wixl", "-a", arch, "-o", msiFile, wxsFile);
+		} else if(packager.getWixMajorVersion() == 3) {
 			// candle wxs file
 			Logger.info("Compiling file " + wxsFile);
 			File wixobjFile = new File(assetsFolder, name + ".wixobj");
